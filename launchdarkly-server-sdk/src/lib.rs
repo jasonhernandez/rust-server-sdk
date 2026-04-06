@@ -28,6 +28,8 @@ pub use client::Client;
 
 // Re-export
 pub use client::{BuildError, StartError};
+pub use data_source::EventReceived;
+pub use events::OnEventSenderResultSuccess;
 pub use config::{ApplicationInfo, BuildError as ConfigBuildError, Config, ConfigBuilder};
 pub use data_source_builders::{
     BuildError as DataSourceBuildError, PollingDataSourceBuilder, StreamingDataSourceBuilder,
@@ -69,6 +71,8 @@ mod service_endpoints;
 mod stores;
 mod test_common;
 mod test_data;
+#[cfg(feature = "rustls")]
+mod transport_helpers;
 mod version;
 
 static LAUNCHDARKLY_EVENT_SCHEMA_HEADER: &str = "x-launchdarkly-event-schema";

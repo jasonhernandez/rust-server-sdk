@@ -92,6 +92,22 @@ impl<T: launchdarkly_sdk_transport::HttpTransport> DataSourceFactory
         tags: Option<String>,
     ) -> Result<Arc<dyn DataSource>, BuildError> {
         let data_source_result = match &self.transport {
+            #[cfg(feature = "rustls")]
+            None => {
+                let transport =
+                    crate::transport_helpers::new_https_transport().map_err(|e| {
+                        BuildError::InvalidConfig(format!(
+                            "failed to create default https transport: {e:?}"
+                        ))
+                    })?;
+                Ok(StreamingDataSource::new(
+                    endpoints.streaming_base_url(),
+                    sdk_key,
+                    self.initial_reconnect_delay,
+                    &tags,
+                    transport,
+                ))
+            }
             #[cfg(any(
                 feature = "hyper-rustls-native-roots",
                 feature = "hyper-rustls-webpki-roots",
@@ -113,12 +129,13 @@ impl<T: launchdarkly_sdk_transport::HttpTransport> DataSourceFactory
                 ))
             }
             #[cfg(not(any(
+                feature = "rustls",
                 feature = "hyper-rustls-native-roots",
                 feature = "hyper-rustls-webpki-roots",
                 feature = "native-tls"
             )))]
             None => Err(BuildError::InvalidConfig(
-                "https connector required when hyper-rustls-native-roots, hyper-rustls-webpki-roots, or native-tls features are disabled".into(),
+                "https connector required when no TLS feature is enabled".into(),
             )),
             Some(transport) => Ok(StreamingDataSource::new(
                 endpoints.streaming_base_url(),
@@ -262,6 +279,21 @@ impl<T: HttpTransport> DataSourceFactory for PollingDataSourceBuilder<T> {
     ) -> Result<Arc<dyn DataSource>, BuildError> {
         let feature_requester_builder: Result<Box<dyn FeatureRequesterFactory>, BuildError> =
             match &self.transport {
+                #[cfg(feature = "rustls")]
+                None => {
+                    let transport =
+                        crate::transport_helpers::new_https_transport().map_err(|e| {
+                            BuildError::InvalidConfig(format!(
+                                "failed to create default https transport: {e:?}"
+                            ))
+                        })?;
+
+                    Ok(Box::new(HttpFeatureRequesterBuilder::new(
+                        endpoints.polling_base_url(),
+                        sdk_key,
+                        transport,
+                    )))
+                }
                 #[cfg(any(
                     feature = "hyper-rustls-native-roots",
                     feature = "hyper-rustls-webpki-roots",
@@ -282,12 +314,13 @@ impl<T: HttpTransport> DataSourceFactory for PollingDataSourceBuilder<T> {
                     )))
                 }
                 #[cfg(not(any(
+                    feature = "rustls",
                     feature = "hyper-rustls-native-roots",
                     feature = "hyper-rustls-webpki-roots",
                     feature = "native-tls"
                 )))]
                 None => Err(BuildError::InvalidConfig(
-                    "transport is required when hyper-rustls-native-roots, hyper-rustls-webpki-roots, or native-tls features are disabled".into(),
+                    "transport is required when no TLS feature is enabled".into(),
                 )),
                 Some(transport) => Ok(Box::new(HttpFeatureRequesterBuilder::new(
                     endpoints.polling_base_url(),

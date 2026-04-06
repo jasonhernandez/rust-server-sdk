@@ -123,7 +123,7 @@ impl From<usize> for ClientInitState {
 /// # Examples
 ///
 /// Creating a client, with default configuration.
-/// ```
+/// ```no_run
 /// # use launchdarkly_server_sdk::{Client, ConfigBuilder, BuildError};
 /// # fn main() -> Result<(), BuildError> {
 ///     let ld_client = Client::build(ConfigBuilder::new("sdk-key").build()?)?;
@@ -132,7 +132,7 @@ impl From<usize> for ClientInitState {
 /// ```
 ///
 /// Creating an instance which connects to a relay proxy.
-/// ```
+/// ```no_run
 /// # use launchdarkly_server_sdk::{Client, ConfigBuilder, ServiceEndpointsBuilder, BuildError};
 /// # fn main() -> Result<(), BuildError> {
 ///     let ld_client = Client::build(ConfigBuilder::new("sdk-key")
@@ -224,16 +224,33 @@ impl Client {
         })
     }
 
+    /// Starts a client in the current thread, which must have a default tokio
+    /// runtime. This variant accepts a callback for tracking the time of the
+    /// last processed server event.
+    pub fn start_with_default_executor_and_callback(
+        &self,
+        event_received: super::data_source::EventReceived,
+    ) {
+        if self.started.load(Ordering::SeqCst) {
+            return;
+        }
+        self.started.store(true, Ordering::SeqCst);
+        self.start_with_default_executor_internal(event_received);
+    }
+
     /// Starts a client in the current thread, which must have a default tokio runtime.
     pub fn start_with_default_executor(&self) {
         if self.started.load(Ordering::SeqCst) {
             return;
         }
         self.started.store(true, Ordering::SeqCst);
-        self.start_with_default_executor_internal();
+        self.start_with_default_executor_internal(Arc::new(move |_ev| {}));
     }
 
-    fn start_with_default_executor_internal(&self) {
+    fn start_with_default_executor_internal(
+        &self,
+        event_received: super::data_source::EventReceived,
+    ) {
         // These clones are going to move into the closure, we
         // do not want to move or reference `self`, because
         // then lifetimes will get involved.
@@ -253,6 +270,7 @@ impl Client {
                 );
                 notify.add_permits(1);
             }),
+            event_received,
             self.shutdown_broadcast.subscribe(),
         );
     }
@@ -272,7 +290,7 @@ impl Client {
         let _guard = runtime.enter();
         self.runtime.write().replace(runtime);
 
-        self.start_with_default_executor_internal();
+        self.start_with_default_executor_internal(Arc::new(move |_ev| {}));
 
         Ok(true)
     }

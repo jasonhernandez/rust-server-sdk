@@ -194,6 +194,7 @@ impl DataSource for TestDataSource {
         &self,
         data_store: Arc<RwLock<dyn DataStore>>,
         init_complete: Arc<dyn Fn(bool) + Send + Sync>,
+        _event_received: crate::data_source::EventReceived,
         shutdown_receiver: broadcast::Receiver<()>,
     ) {
         let mut inner = self.inner.lock();
@@ -243,7 +244,7 @@ mod tests {
         let ds = factory.build(&endpoints, "fake-key", None).unwrap();
 
         let (shutdown_tx, shutdown_rx) = broadcast::channel(1);
-        ds.subscribe(store.clone(), Arc::new(|_| {}), shutdown_rx);
+        ds.subscribe(store.clone(), Arc::new(|_| {}), Arc::new(|_| {}), shutdown_rx);
         shutdown_tx
     }
 
@@ -352,6 +353,7 @@ mod tests {
         ds.subscribe(
             store,
             Arc::new(move |success| init_clone.store(success, Ordering::SeqCst)),
+            Arc::new(|_| {}),
             shutdown_rx,
         );
 
@@ -434,7 +436,7 @@ mod tests {
 
         let store = make_store();
         let (_tx, rx) = broadcast::channel(1);
-        ds.subscribe(store.clone(), Arc::new(|_| {}), rx);
+        ds.subscribe(store.clone(), Arc::new(|_| {}), Arc::new(|_| {}), rx);
 
         assert!(store.read().flag("factory-flag").is_some());
     }
@@ -451,7 +453,7 @@ mod tests {
 
         let store = make_store();
         let (_tx, rx) = broadcast::channel(1);
-        ds.subscribe(store.clone(), Arc::new(|_| {}), rx);
+        ds.subscribe(store.clone(), Arc::new(|_| {}), Arc::new(|_| {}), rx);
 
         assert!(store.read().flag("shared-state").is_some());
     }

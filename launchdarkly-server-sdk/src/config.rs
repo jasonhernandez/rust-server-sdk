@@ -3,6 +3,7 @@ use thiserror::Error;
 use crate::data_source_builders::{DataSourceFactory, NullDataSourceBuilder};
 
 #[cfg(any(
+    feature = "rustls",
     feature = "hyper-rustls-native-roots",
     feature = "hyper-rustls-webpki-roots",
     feature = "native-tls"
@@ -13,6 +14,7 @@ use crate::events::processor_builders::{EventProcessorFactory, NullEventProcesso
 use crate::stores::store_builders::{DataStoreFactory, InMemoryDataStoreBuilder};
 use crate::ServiceEndpointsBuilder;
 #[cfg(any(
+    feature = "rustls",
     feature = "hyper-rustls-native-roots",
     feature = "hyper-rustls-webpki-roots",
     feature = "native-tls"
@@ -313,29 +315,26 @@ impl ConfigBuilder {
                 }
                 Some(builder) => Ok(builder),
                 #[cfg(any(
+                    feature = "rustls",
                     feature = "hyper-rustls-native-roots",
                     feature = "hyper-rustls-webpki-roots",
                     feature = "native-tls"
                 ))]
                 None => {
-                    let transport = launchdarkly_sdk_transport::HyperTransport::new_https()
-                        .map_err(|e| {
-                            BuildError::InvalidConfig(format!(
-                                "failed to create default transport: {}",
-                                e
-                            ))
-                        })?;
-                    let mut builder = StreamingDataSourceBuilder::new();
-                    builder.transport(transport);
-                    Ok(Box::new(builder))
+                    // StreamingDataSourceBuilder::build() will create a default
+                    // HTTPS transport via the appropriate feature-gated path.
+                    Ok(Box::new(StreamingDataSourceBuilder::<
+                        launchdarkly_sdk_transport::HyperTransport,
+                    >::new()))
                 }
                 #[cfg(not(any(
+                    feature = "rustls",
                     feature = "hyper-rustls-native-roots",
                     feature = "hyper-rustls-webpki-roots",
                     feature = "native-tls"
                 )))]
                 None => Err(BuildError::InvalidConfig(
-                    "data source builder required when hyper-rustls-native-roots, hyper-rustls-webpki-roots, or native-tls features are disabled".into(),
+                    "data source builder required when no TLS feature is enabled".into(),
                 )),
             };
         let data_source_builder = data_source_builder_result?;
@@ -349,29 +348,26 @@ impl ConfigBuilder {
                 }
                 Some(builder) => Ok(builder),
                 #[cfg(any(
+                    feature = "rustls",
                     feature = "hyper-rustls-native-roots",
                     feature = "hyper-rustls-webpki-roots",
                     feature = "native-tls"
                 ))]
                 None => {
-                    let transport = launchdarkly_sdk_transport::HyperTransport::new_https()
-                        .map_err(|e| {
-                            BuildError::InvalidConfig(format!(
-                                "failed to create default transport: {}",
-                                e
-                            ))
-                        })?;
-                    let mut builder = EventProcessorBuilder::new();
-                    builder.transport(transport);
-                    Ok(Box::new(builder))
+                    // EventProcessorBuilder::build() will create a default
+                    // HTTPS transport via the appropriate feature-gated path.
+                    Ok(Box::new(EventProcessorBuilder::<
+                        launchdarkly_sdk_transport::HyperTransport,
+                    >::new()))
                 }
                 #[cfg(not(any(
+                    feature = "rustls",
                     feature = "hyper-rustls-native-roots",
                     feature = "hyper-rustls-webpki-roots",
                     feature = "native-tls"
                 )))]
                 None => Err(BuildError::InvalidConfig(
-                    "event processor factory required when hyper-rustls-native-roots, hyper-rustls-webpki-roots, or native-tls features are disabled".into(),
+                    "event processor factory required when no TLS feature is enabled".into(),
                 )),
             };
         let event_processor_builder = event_processor_builder_result?;

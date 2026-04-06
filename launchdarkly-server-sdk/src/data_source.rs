@@ -1,7 +1,6 @@
 use super::stores::store_types::{AllData, DataKind, PatchTarget, StorageItem};
 use crate::feature_requester::FeatureRequesterError;
 use crate::feature_requester_builders::FeatureRequesterFactory;
-use crate::reqwest::is_http_error_recoverable;
 use crate::stores::store::{DataStore, UpdateError};
 use crate::LAUNCHDARKLY_TAGS_HEADER;
 use es::{Client, ClientBuilder, ReconnectOptionsBuilder};
@@ -53,6 +52,9 @@ pub(crate) struct DeleteData {
 }
 
 /// Trait for the component that obtains feature flag data in some way and passes it to a data
+pub type EventReceived = Arc<dyn Fn(&es::SSE) + Send + Sync>;
+
+/// Trait for the component that obtains feature flag data in some way and passes it to a data
 /// store. The built-in implementations of this are the client's standard streaming or polling
 /// behavior.
 pub trait DataSource: Send + Sync {
@@ -60,6 +62,7 @@ pub trait DataSource: Send + Sync {
         &self,
         data_store: Arc<RwLock<dyn DataStore>>,
         init_complete: Arc<dyn Fn(bool) + Send + Sync>,
+        event_received: EventReceived,
         shutdown_receiver: broadcast::Receiver<()>,
     );
 }
@@ -106,6 +109,7 @@ impl DataSource for StreamingDataSource {
         &self,
         data_store: Arc<RwLock<dyn DataStore>>,
         init_complete: Arc<dyn Fn(bool) + Send + Sync>,
+        event_received: EventReceived,
         shutdown_receiver: broadcast::Receiver<()>,
     ) {
         let mut event_stream = self.es_client.stream().fuse();
@@ -121,40 +125,34 @@ impl DataSource for StreamingDataSource {
                     _ = shutdown_future => break,
                     event = event_stream.next() => {
                         let event = match event {
-                            Some(Ok(event)) => match event {
-                                es::SSE::Connected(_) => {
-                                    debug!("data source connected");
-                                    continue;
-                                },
-                                es::SSE::Comment(str)=> {
-                                    debug!("data source got a comment: {str}");
-                                    continue;
-                                },
-                                es::SSE::Event(ev) => ev,
-                            },
-                            Some(Err(es::Error::UnexpectedResponse(response, _))) => {
-                                match is_http_error_recoverable(response.status()) {
-                                    true => continue,
-                                    _ => {
-                                        notify_init.call_once(|| (init_complete)(false));
-                                        warn!("Returned unrecoverable failure. Unexpected response {}", response.status());
-                                        break
-                                    }
+                            Some(Ok(event)) => {
+                                event_received(&event);
+                                match event {
+                                    es::SSE::Connected(_) => {
+                                        debug!("data source connected");
+                                        continue;
+                                    },
+                                    es::SSE::Comment(str)=> {
+                                        debug!("data source got a comment: {str}");
+                                        continue;
+                                    },
+                                    es::SSE::Event(ev) => ev,
                                 }
                             },
                             Some(Err(e)) => {
-                                match e {
-                                    es::Error::Eof => {
-                                        continue;
-                                    }
-                                    _ => {
-                                        error!("unhandled error on event stream: {e:?}");
-                                        break;
-                                    }
-                                }
+                                warn!("error on event stream: {e:?}; assuming event stream will reconnect");
+                                continue;
                             },
                             None => {
-                                error!("unexpected end of event stream");
+                                // NOTE: At the time of writing, the underlying event
+                                // source client will never return `None`. Something is seriously
+                                // wrong if we get here, so we loudly error.
+                                //
+                                // We don't attempt to retry, though, as the underlying event source
+                                // client already has retry logic, and we don't want to write that
+                                // retry logic twice. Better to fix the bugs in the underlying
+                                // client's retry logic.
+                                error!("unexpected end of event stream; terminating sync task; launchdarkly sync is now broken!");
                                 break;
                             }
                         };
@@ -208,6 +206,7 @@ impl DataSource for PollingDataSource {
         &self,
         data_store: Arc<RwLock<dyn DataStore>>,
         init_complete: Arc<dyn Fn(bool) + Send + Sync>,
+        _event_received: EventReceived,
         shutdown_receiver: broadcast::Receiver<()>,
     ) {
         let mut feature_requester = match self.feature_requester_factory.lock() {
@@ -272,6 +271,7 @@ impl DataSource for NullDataSource {
         &self,
         _datastore: Arc<RwLock<dyn DataStore>>,
         _init_complete: Arc<dyn Fn(bool) + Send + Sync>,
+        _event_received: EventReceived,
         _shutdown_receiver: broadcast::Receiver<()>,
     ) {
     }
@@ -295,6 +295,7 @@ impl DataSource for MockDataSource {
         &self,
         _datastore: Arc<RwLock<dyn DataStore>>,
         init_complete: Arc<dyn Fn(bool) + Send + Sync>,
+        _event_received: EventReceived,
         _shutdown_receiver: broadcast::Receiver<()>,
     ) {
         let delay_init = self.delay_init;
@@ -412,6 +413,7 @@ mod tests {
         streaming.subscribe(
             data_store,
             Arc::new(move |success| init_state.store(success, Ordering::SeqCst)),
+            Arc::new(move |_ev| {}),
             shutdown_tx.subscribe(),
         );
 
@@ -469,6 +471,7 @@ mod tests {
         polling.subscribe(
             data_store,
             Arc::new(move |success| init_state.store(success, Ordering::SeqCst)),
+            Arc::new(move |_ev| {}),
             shutdown_tx.subscribe(),
         );
 

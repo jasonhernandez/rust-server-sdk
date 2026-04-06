@@ -20,12 +20,15 @@ features = []
 chrono = "0.4.19"
 crossbeam-channel = "0.5.1"
 data-encoding = "2.3.2"
-eventsource-client = { version = "0.17.0" }
-launchdarkly-sdk-transport = { version = "0.1.0" }
+eventsource-client = { version = "0.17.0", default-features = false }
+launchdarkly-sdk-transport = { version = "0.1.0", default-features = false }
 futures = "0.3.12"
+hyper-rustls = { version = "0.27", default-features = false, optional = true }
+rustls = { version = "0.23", default-features = false, optional = true }
 log = "0.4.14"
 lru = { version = "0.16.3", default-features = false }
 launchdarkly-server-sdk-evaluation = "2.1.0"
+rustls-native-certs = { version = "0.8", optional = true }
 serde = { version = "1.0.132", features = ["derive"] }
 serde_json = { version = "1.0.73", features = ["float_roundtrip"] }
 thiserror = "2.0"
@@ -56,7 +59,7 @@ testing_logger = "0.1.1"
 
 [features]
 default = [
-    "hyper-rustls-native-roots",
+    "rustls",
     "crypto-aws-lc-rs",
     "event-compression"
 ]
@@ -68,6 +71,20 @@ hyper = [
     "launchdarkly-sdk-transport/hyper",
     "eventsource-client/hyper"
 ]
+
+# Ring-free rustls feature: uses hyper-rustls 0.27 with NO bundled crypto provider.
+# Relies on the process-wide CryptoProvider (e.g. aws-lc-rs) being installed by the host application.
+# This avoids pulling in `ring` through launchdarkly-sdk-transport.
+rustls = [
+    "hyper",
+    "dep:hyper-rustls",
+    "dep:rustls",
+    "dep:rustls-native-certs",
+    "hyper-rustls/http1",
+    "hyper-rustls/http2",
+    "hyper-rustls/tls12",
+]
+
 hyper-rustls-native-roots = [
     "hyper",
     "launchdarkly-sdk-transport/hyper-rustls-native-roots",
@@ -92,4 +109,8 @@ required-features = ["hyper-rustls-native-roots"]
 
 [[example]]
 name = "progress"
+required-features = ["hyper-rustls-native-roots"]
+
+[[example]]
+name = "custom_transport"
 required-features = ["hyper-rustls-native-roots"]

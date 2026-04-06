@@ -590,6 +590,7 @@ mod tests {
             all_attributes_private: false,
             private_attributes: HashSet::new(),
             omit_anonymous_contexts: false,
+            on_success: Arc::new(|_| ()),
         };
         let event_processor =
             EventProcessorImpl::new(events_configuration).expect("failed to start ep");
@@ -626,6 +627,7 @@ mod tests {
             all_attributes_private: false,
             private_attributes: HashSet::new(),
             omit_anonymous_contexts: false,
+            on_success: Arc::new(|_| ()),
         };
         let event_processor =
             EventProcessorImpl::new(events_configuration).expect("failed to start ep");
@@ -662,6 +664,7 @@ mod tests {
             all_attributes_private: false,
             private_attributes: HashSet::new(),
             omit_anonymous_contexts: false,
+            on_success: Arc::new(|_| ()),
         };
         let event_processor =
             EventProcessorImpl::new(events_configuration).expect("failed to start ep");

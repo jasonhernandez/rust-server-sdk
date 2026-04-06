@@ -16,7 +16,7 @@ use super::processor::{
     EventProcessor, EventProcessorError, EventProcessorImpl, NullEventProcessor,
 };
 use super::sender::EventSender;
-use super::EventsConfiguration;
+use super::{EventsConfiguration, OnEventSenderResultSuccess};
 
 const DEFAULT_FLUSH_POLL_INTERVAL: Duration = Duration::from_secs(5);
 const DEFAULT_EVENT_CAPACITY: usize = 500;
@@ -81,6 +81,7 @@ pub struct EventProcessorBuilder<T: HttpTransport = launchdarkly_sdk_transport::
     omit_anonymous_contexts: bool,
     compress_events: bool,
     // diagnostic_recording_interval: Duration
+    on_success: OnEventSenderResultSuccess,
 }
 
 impl<T: HttpTransport> EventProcessorFactory for EventProcessorBuilder<T> {
@@ -111,6 +112,22 @@ impl<T: HttpTransport> EventProcessorFactory for EventProcessorBuilder<T> {
                     self.compress_events,
                 )))
             } else {
+                #[cfg(feature = "rustls")]
+                {
+                    let transport = crate::transport_helpers::new_https_transport().map_err(|e| {
+                        BuildError::InvalidConfig(format!(
+                            "failed to create default https transport: {}",
+                            e
+                        ))
+                    })?;
+                    Ok(Arc::new(HttpEventSender::new(
+                        transport,
+                        Uri::from_str(url_string.as_str()).unwrap(),
+                        sdk_key,
+                        default_headers,
+                        self.compress_events,
+                    )))
+                }
                 #[cfg(any(
                     feature = "hyper-rustls-native-roots",
                     feature = "hyper-rustls-webpki-roots",
@@ -132,12 +149,13 @@ impl<T: HttpTransport> EventProcessorFactory for EventProcessorBuilder<T> {
                     )))
                 }
                 #[cfg(not(any(
+                    feature = "rustls",
                     feature = "hyper-rustls-native-roots",
                     feature = "hyper-rustls-webpki-roots",
                     feature = "native-tls"
                 )))]
                 Err(BuildError::InvalidConfig(
-                    "transport is required when hyper-rustls-native-roots, hyper-rustls-webpki-roots, or native-tls features are disabled".into(),
+                    "transport is required when no TLS feature is enabled".into(),
                 ))
             };
         let event_sender = event_sender_result?;
@@ -151,6 +169,7 @@ impl<T: HttpTransport> EventProcessorFactory for EventProcessorBuilder<T> {
             all_attributes_private: self.all_attributes_private,
             private_attributes: self.private_attributes.clone(),
             omit_anonymous_contexts: self.omit_anonymous_contexts,
+            on_success: self.on_success.clone(),
         };
 
         let events_processor =
@@ -182,6 +201,7 @@ impl<T: HttpTransport> EventProcessorBuilder<T> {
             compress_events: true,
             #[cfg(not(feature = "event-compression"))]
             compress_events: false,
+            on_success: Arc::new(|_| ()),
         }
     }
 
@@ -270,6 +290,12 @@ impl<T: HttpTransport> EventProcessorBuilder<T> {
     /// CPU overhead, as the relay proxy will decompress & recompress the payloads.
     pub fn compress_events(&mut self, enabled: bool) -> &mut Self {
         self.compress_events = enabled;
+        self
+    }
+
+    /// Set a callback method to be called when handling an `EventSenderResult` with `success = true`.
+    pub fn on_success(&mut self, on_success: OnEventSenderResultSuccess) -> &mut Self {
+        self.on_success = on_success;
         self
     }
 
